@@ -1,0 +1,272 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>AI Self-Healing SOC</title>
+
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600;700&family=JetBrains+Mono:wght@400;600&display=swap"
+      rel="stylesheet"
+    />
+
+    <link rel="stylesheet" href="{{ url_for('static', filename='app.css') }}" />
+  </head>
+  <body>
+    <div class="bg"></div>
+    <div class="container">
+      <header class="header">
+        <div class="brand">
+          <div class="mark" aria-hidden="true">
+            <svg viewBox="0 0 64 64" fill="none">
+              <path
+                d="M32 6c9.2 6.2 17.6 8.6 26 10v19.3c0 15-10.3 23.4-26 28.7C16.3 58.7 6 50.3 6 35.3V16c8.4-1.4 16.8-3.8 26-10Z"
+                stroke="currentColor"
+                stroke-width="3"
+                opacity="0.85"
+              />
+              <path
+                d="M22 34.2 28.6 41 42 26.4"
+                stroke="currentColor"
+                stroke-width="4"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+              />
+            </svg>
+          </div>
+          <div class="brand-text">
+            <div class="kicker">Ops Console</div>
+            <h1>AI Self-Healing SOC</h1>
+            <div class="sub">
+              NDR detection, human feedback, automatic blocking &mdash; in one place.
+            </div>
+          </div>
+        </div>
+
+        <div class="status">
+          <div class="status-item">
+            <span class="status-label">Model</span>
+            {% if model_present %}
+            <span class="pill pill-ok">Ready</span>
+            <span class="status-meta mono">{{ model_mtime }}</span>
+            {% else %}
+            <span class="pill pill-bad">Missing</span>
+            {% endif %}
+          </div>
+          <div class="status-item">
+            <span class="status-label">DB</span>
+            <span class="pill pill-ok">Connected</span>
+          </div>
+        </div>
+      </header>
+
+      <section class="toolbar">
+        <a class="btn btn-ghost" href="{{ url_for('test_ingest') }}">Generate Test Alert</a>
+        <a class="btn btn-ghost" href="{{ url_for('export_alerts') }}">Export CSV</a>
+
+        <button class="btn btn-spark" id="selfHealBtn" type="button">
+          Run Self-Heal
+        </button>
+
+        <form
+          action="{{ url_for('reset_db') }}"
+          method="POST"
+          class="inline"
+          data-confirm-reset="1"
+        >
+          <button class="btn btn-danger" type="submit">Reset DB</button>
+        </form>
+
+        <div class="toolbar-spacer"></div>
+        <a class="btn btn-link" href="{{ url_for('list_alerts') }}" title="Raw JSON feed">
+          /alerts
+        </a>
+      </section>
+
+      <section class="stats">
+        <div class="stat card">
+          <div class="stat-label">Total Alerts</div>
+          <div class="stat-value">{{ stats.total_alerts }}</div>
+        </div>
+        <div class="stat card">
+          <div class="stat-label">Attacks</div>
+          <div class="stat-value">{{ stats.attack_count }}</div>
+        </div>
+        <div class="stat card">
+          <div class="stat-label">Benign</div>
+          <div class="stat-value">{{ stats.benign_count }}</div>
+        </div>
+        <div class="stat card">
+          <div class="stat-label">FP Rate (1h)</div>
+          <div class="stat-value mono">{{ "%.0f"|format(stats.fp_rate_1h * 100) }}%</div>
+          <div class="stat-meta">
+            <span class="muted mono">{{ stats.recent_total_1h }}</span> alerts ingested in the last hour
+          </div>
+        </div>
+      </section>
+
+      <main class="layout">
+        <section class="card">
+          <div class="card-head">
+            <div>
+              <h2>Recent Alerts</h2>
+              <div class="muted">
+                Showing the latest <span class="mono">{{ alerts|length }}</span> alerts
+              </div>
+            </div>
+            <div class="card-head-right">
+              <div class="hint mono">Tip: click TP/FP to train the feedback loop</div>
+            </div>
+          </div>
+
+          {% if alerts %}
+          <div class="table-wrap">
+            <table class="table">
+              <thead>
+                <tr>
+                  <th>ID</th>
+                  <th>Time</th>
+                  <th>Flow</th>
+                  <th>Sev</th>
+                  <th>Prob</th>
+                  <th>Verdict</th>
+                  <th>Feedback</th>
+                  <th>Action</th>
+                </tr>
+              </thead>
+              <tbody>
+                {% for a in alerts %}
+                <tr class="{{ 'row-attack' if a.is_attack else 'row-benign' }}">
+                  <td class="mono">#{{ a.id }}</td>
+                  <td class="mono">{{ a.timestamp|fmt_ts }}</td>
+                  <td>
+                    <div class="flow">
+                      <div class="flow-top mono">
+                        {{ a.src_ip }}:{{ a.src_port }}
+                        <span class="arrow" aria-hidden="true">-&gt;</span>
+                        {{ a.dst_ip }}:{{ a.dst_port }}
+                      </div>
+                      <div class="flow-bot">
+                        <span class="tag mono">{{ a.protocol }}</span>
+                        <span class="tag mono">model {{ a.model_version or 'v?' }}</span>
+                      </div>
+                    </div>
+                  </td>
+                  <td>
+                    <span class="badge badge-{{ (a.severity or 'INFO')|lower }}">
+                      {{ a.severity or "INFO" }}
+                    </span>
+                  </td>
+                  <td>
+                    {% set p = (a.probability or 0) %}
+                    <div class="prob">
+                      <div class="prob-bar">
+                        <div class="prob-fill" style="--p: {{ (p * 100)|round(1) }}%;"></div>
+                      </div>
+                      <div class="prob-num mono">{{ "%.3f"|format(p) }}</div>
+                    </div>
+                  </td>
+                  <td>
+                    {% if a.is_attack %}
+                    <span class="pill pill-attack">ATTACK</span>
+                    {% else %}
+                    <span class="pill pill-benign">BENIGN</span>
+                    {% endif %}
+                  </td>
+                  <td>
+                    <span
+                      class="pill pill-fb pill-fb-{{ (a.feedback_label or 'UNKNOWN')|lower }}"
+                      data-feedback-pill="1"
+                    >
+                      {{ a.feedback_label or "UNKNOWN" }}
+                    </span>
+                  </td>
+                  <td>
+                    <div class="row-actions" data-alert-id="{{ a.id }}">
+                      <button class="chip chip-ok" type="button" data-feedback="TP">TP</button>
+                      <button class="chip chip-bad" type="button" data-feedback="FP">FP</button>
+                    </div>
+                  </td>
+                </tr>
+                {% endfor %}
+              </tbody>
+            </table>
+          </div>
+          {% else %}
+          <div class="empty">
+            No alerts yet. Try <a href="{{ url_for('test_ingest') }}">Generate Test Alert</a>.
+          </div>
+          {% endif %}
+        </section>
+
+        <aside class="side">
+          <section class="card">
+            <div class="card-head">
+              <div>
+                <h2>Self-Heal Actions</h2>
+                <div class="muted">
+                  Runs the FP tuner + repeat-offender auto-blocking (last 24h).
+                </div>
+              </div>
+            </div>
+            <div id="selfHealResult" class="log empty">
+              Not run yet. Click <span class="mono">Run Self-Heal</span>.
+              <noscript>JavaScript is required for the in-page result panel.</noscript>
+            </div>
+          </section>
+
+          <section class="card">
+            <div class="card-head">
+              <div>
+                <h2>Blocked IPs</h2>
+                <div class="muted">
+                  <span class="mono">{{ stats.blocked_count }}</span> blocked
+                </div>
+              </div>
+            </div>
+
+            {% if blocked %}
+            <div class="table-wrap">
+              <table class="table table-compact">
+                <thead>
+                  <tr>
+                    <th>IP</th>
+                    <th>Count</th>
+                    <th>Last</th>
+                    <th>Reason</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {% for b in blocked %}
+                  <tr>
+                    <td class="mono">{{ b.ip }}</td>
+                    <td class="mono">{{ b.block_count }}</td>
+                    <td class="mono">{{ b.last_blocked|fmt_ts }}</td>
+                    <td class="muted">{{ b.reason }}</td>
+                  </tr>
+                  {% endfor %}
+                </tbody>
+              </table>
+            </div>
+            {% else %}
+            <div class="empty">No blocked IPs so far.</div>
+            {% endif %}
+          </section>
+        </aside>
+      </main>
+
+      <footer class="footer">
+        <div class="muted">
+          API endpoints: <span class="mono">/ingest_flow</span>, <span class="mono">/feedback/&lt;id&gt;</span>,
+          <span class="mono">/self_heal</span>, <span class="mono">/blocked_ips</span>
+        </div>
+      </footer>
+    </div>
+
+    <div id="toast" class="toast" role="status" aria-live="polite" aria-atomic="true"></div>
+
+    <script src="{{ url_for('static', filename='app.js') }}"></script>
+  </body>
+</html>

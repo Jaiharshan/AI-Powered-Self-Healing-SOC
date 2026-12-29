@@ -13,8 +13,10 @@ from .config import MODEL_PATH
 from .db import Alert, BlockedIP, SessionLocal, init_db
 from .feedback import give_feedback, self_heal_tick
 from .ndr import predict_flow
+from .security import csv_safe, init_security, validate_flow
 
 app = Flask(__name__)
+init_security(app)
 
 # Make the project "just run": create tables if needed.
 init_db()
@@ -81,7 +83,7 @@ def dashboard():
     )
 
 
-@app.route("/test_ingest", methods=["GET"])
+@app.route("/test_ingest", methods=["POST"])
 def test_ingest():
     fake_flow = {
         "src_ip": "10.0.0.5",
@@ -99,17 +101,14 @@ def test_ingest():
 
 @app.route("/ingest_flow", methods=["POST"])
 def ingest_flow():
-    flow = request.get_json(force=True)
+    try:
+        flow = validate_flow(request.get_json())
+        # Minimal mapping into CICIDS feature space so the model uses at least one real feature.
+        flow.setdefault("Destination Port", flow["dst_port"])
+        detection = predict_flow(flow)
+    except ValueError as exc:
+        return jsonify({"error": str(exc)}), 400
 
-    flow.setdefault("src_ip", "0.0.0.0")
-    flow.setdefault("dst_ip", "0.0.0.0")
-    flow.setdefault("src_port", 0)
-    flow.setdefault("dst_port", 0)
-    flow.setdefault("protocol", "TCP")
-    # Minimal mapping into CICIDS feature space so the model uses at least one real feature.
-    flow.setdefault("Destination Port", flow.get("dst_port", 0))
-
-    detection = predict_flow(flow)
     alert = create_alert(flow, detection, model_version="v1")
 
     return jsonify(
@@ -149,8 +148,8 @@ def list_alerts():
 
 @app.route("/feedback/<int:alert_id>", methods=["POST"])
 def feedback(alert_id):
-    body = request.get_json(force=True)
-    label = body.get("label")
+    body = request.get_json()
+    label = body.get("label") if isinstance(body, dict) else None
 
     if label not in ("TP", "FP"):
         return jsonify({"error": "label must be TP or FP"}), 400
@@ -210,11 +209,11 @@ def export_alerts():
             [
                 a.id,
                 a.timestamp,
-                a.src_ip,
-                a.dst_ip,
-                a.src_port,
-                a.dst_port,
-                a.protocol,
+                csv_safe(a.src_ip),
+                csv_safe(a.dst_ip),
+                csv_safe(a.src_port),
+                csv_safe(a.dst_port),
+                csv_safe(a.protocol),
                 a.severity,
                 a.probability,
                 a.is_attack,
@@ -253,4 +252,5 @@ def blocked_ips():
 
 
 if __name__ == "__main__":
-    app.run(debug=True)
+    # The debugger lets anyone who can reach the port run code, so it is opt-in.
+    app.run(debug=os.environ.get("SOC_DEBUG") == "1")

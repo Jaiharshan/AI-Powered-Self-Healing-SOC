@@ -18,8 +18,6 @@ def map_severity(probability: float, is_attack: bool) -> str:
 
 
 def create_alert(flow: dict, detection_result: dict, model_version: str = "v1"):
-    session = SessionLocal()
-
     probability = float(detection_result.get("probability", 0.0) or 0.0)
     is_attack = bool(detection_result.get("is_attack", False))
     severity = map_severity(probability, is_attack)
@@ -36,9 +34,9 @@ def create_alert(flow: dict, detection_result: dict, model_version: str = "v1"):
         model_version=model_version,
     )
 
-    session.add(alert)
-    session.commit()
-    session.refresh(alert)
-    session.close()
+    with SessionLocal() as session:
+        session.add(alert)
+        session.commit()
+        session.refresh(alert)
 
     return alert

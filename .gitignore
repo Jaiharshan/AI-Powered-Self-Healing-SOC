@@ -1,0 +1,14 @@
+# Python
+__pycache__/
+*.pyc
+.venv/
+venv/
+
+# Runtime database
+soc.db
+
+# CICIDS2017 dataset (large, downloaded separately)
+data/*.csv
+
+.env
+.DS_Store

@@ -1,183 +1,102 @@
 # 🛡️ AI-Powered Self-Healing SOC
 
-## Overview
+**Spots suspicious network traffic with machine learning, learns from an analyst's feedback, and flags repeat attackers for blocking.**
 
-AI-Powered Self-Healing SOC is a Security Operations Center (SOC) platform that combines machine learning-driven threat detection with automated incident response. The system analyzes network activity, generates security alerts, and performs self-healing actions to help reduce response time and improve operational efficiency.
+![Dashboard with scored alerts and analyst feedback](docs/images/dashboard.png)
 
-Designed for cybersecurity monitoring and incident management, the platform provides a centralized dashboard for threat visibility, alert tracking, and automated remediation workflows.
+*The dashboard with made-up sample alerts.*
 
----
+## What it does
 
-## Key Features
+A Security Operations Center (SOC) watches a network for attacks. Most of that work is repetitive: read an alert, decide whether it is real, block the attacker. This project is a small working prototype of that loop.
 
-* Machine Learning-Based Threat Detection
-* Network Detection and Response (NDR)
-* Real-Time Alert Monitoring
-* Automated Incident Response
-* Self-Healing Remediation Engine
-* Alert Export and Reporting
-* REST API Integration
-* Interactive SOC Dashboard
-* Threat Containment and IP Blocking
+| Step | What happens |
+|---|---|
+| **Detect** | A random forest model scores each network flow from 0 to 1. A score of 0.5 or more is an attack |
+| **Alert** | The flow, its score and a severity are saved and shown on the dashboard |
+| **Review** | An analyst marks the alert **TP** (real attack) or **FP** (false alarm) |
+| **Heal** | An address with 3 confirmed attacks in 24 hours is added to the block list. If more than 30% of the last hour's alerts are false alarms, it suggests tuning |
 
----
-
-## Technology Stack
-
-* Python
-* Flask
-* Scikit-learn
-* SQLite
-* HTML, CSS, JavaScript
-* CICIDS2017 Dataset
-
----
-
-## Dataset
-
-This project was developed and evaluated using the **CICIDS2017 dataset**, a widely recognized benchmark dataset for intrusion detection and network security research. The dataset contains both benign and malicious network traffic patterns and was used to train the Network Detection & Response (NDR) model implemented in this platform.
-
-To keep the repository lightweight and maintain manageable file sizes, the dataset is not included in this repository.
-
-For dataset information and download instructions, please refer to:
-
-```text
-data/README.md
+```mermaid
+flowchart LR
+    A[Network flow] --> B[Random forest model]
+    B --> C[(Alerts database)]
+    C --> D[Dashboard]
+    D -->|TP or FP| E[Analyst feedback]
+    E --> F{Self-heal}
+    F -->|3 confirmed attacks in 24 h| G[Block list]
+    F -->|Over 30% false alarms| H[Suggest tuning]
 ```
 
----
+> The block list is a record in the database. The project does not change a real firewall.
 
+## The model
 
-## Project Structure
+A random forest of 200 trees, trained on up to 200,000 flows from the [CICIDS2017](https://www.unb.ca/cic/datasets/ids-2017.html) intrusion detection dataset. It reads 78 features of each flow, such as packet sizes, timing and TCP window size.
 
-```text
-SELF_HEALING_SOC/
-│
-├── data/
-├── models/
-├── soc/
-│   ├── static/
-│   ├── templates/
-│   ├── alerts.py
-│   ├── api.py
-│   ├── config.py
-│   ├── db.py
-│   ├── feedback.py
-│   └── ndr.py
-│
-├── self_heal_job.py
-├── train_ndr.py
-├── requirements.txt
-└── README.md
-```
+![Top 10 features by importance](docs/images/feature-importance.png)
 
----
+Packet sizes sent by the client matter most. No single feature dominates, so the model weighs many weak hints together.
 
-## Installation
+**Send as many features as you can.** Any feature missing from a flow counts as 0. With only addresses and ports, as in the example below, the score means very little.
 
-### Clone the Repository
+`python train_ndr.py` prints precision and recall for your own training run. The dataset is not included; see [data/README.md](data/README.md).
+
+## Get started
 
 ```bash
-git clone https://github.com/your-username/AI-Powered-Self-Healing-SOC.git
+git clone https://github.com/Jaiharshan/AI-Powered-Self-Healing-SOC.git
 cd AI-Powered-Self-Healing-SOC
-```
-
-### Install Dependencies
-
-```bash
+python -m venv .venv
+source .venv/bin/activate      # Windows: .venv\Scripts\activate
 pip install -r requirements.txt
-```
-
-### Train the Detection Model
-
-```bash
-python train_ndr.py
-```
-
----
-
-## Running the Platform
-
-### Start the SOC Backend
-
-```bash
 python -m soc.api
 ```
 
-### Open the Dashboard
+Open <http://127.0.0.1:5000/> and click **Generate Test Alert**. A trained model is included, so you do not need the dataset to try it.
 
-```text
-http://127.0.0.1:5000/
-```
+## API
 
-> Database tables are automatically created during startup.
-
----
-
-## Testing
-
-### Generate a Sample Alert
-
-Click **Generate Test Alert** on the dashboard, or run:
-
-```bash
-curl -X POST http://127.0.0.1:5000/test_ingest
-```
-
-### View Alerts
-
-```text
-http://127.0.0.1:5000/alerts
-```
-
-### Export Alerts
-
-```text
-http://127.0.0.1:5000/export_alerts
-```
-
-### Execute Self-Healing Workflow
-
-```bash
-curl -X POST http://127.0.0.1:5000/self_heal
-```
-
-### Submit a Custom Network Flow
+| Request | What it does |
+|---|---|
+| `POST /ingest_flow` | Score a flow and save the alert |
+| `GET /alerts` | List alerts as JSON |
+| `POST /feedback/<id>` | Send `{"label": "TP"}` or `{"label": "FP"}` |
+| `POST /self_heal` | Run the self-healing step |
+| `GET /blocked_ips` | List blocked addresses |
+| `GET /export_alerts` | Download alerts as CSV |
+| `POST /test_ingest` | Create a sample alert |
+| `POST /reset_db` | Delete all alerts |
 
 ```bash
 curl -X POST http://127.0.0.1:5000/ingest_flow \
   -H "Content-Type: application/json" \
-  -d '{"src_ip": "10.0.0.5", "dst_ip": "192.168.1.10", "src_port": 12345, "dst_port": 80, "protocol": "TCP"}'
+  -d '{"src_ip": "10.0.0.5", "dst_ip": "192.168.1.10", "src_port": 12345, "dst_port": 80, "protocol": "TCP", "Flow Duration": 1200, "Fwd Packet Length Max": 512}'
 ```
 
-### Run the Tests
+## Project layout
 
-```bash
-python -m unittest discover -s tests -t .
+```text
+soc/api.py         web routes and dashboard
+soc/ndr.py         model training and scoring
+soc/feedback.py    analyst feedback and self-healing rules
+soc/security.py    input checks and browser protections
+soc/db.py          database tables
+models/            trained model
+train_ndr.py       retrain the model
+self_heal_job.py   run self-healing on a schedule
+tests/             python -m unittest discover -s tests -t .
 ```
 
----
+Built with Python, Flask, scikit-learn, SQLAlchemy and SQLite.
 
-## Security Notes
+## Security notes
 
-* The server listens on `127.0.0.1` and answers only to `127.0.0.1` and `localhost`. It has no login, so do not expose it to a network.
+* There is no login. The server answers only on `127.0.0.1` and `localhost`, so do not expose it to a network.
 * Requests that change data are refused when they come from another website.
 * The Flask debugger is off. Set `SOC_DEBUG=1` to turn it on while developing.
 * `models/ndr_model.pkl` is a pickle file, which can run code when loaded. Only use a model you trained or trust.
 
----
+## Ideas for later
 
-## Future Enhancements
-
-* Threat Intelligence Feed Integration
-* SIEM Integration
-* Advanced Behavioral Analytics
-* Automated Firewall Rule Management
-* Real-Time Threat Visualization
-* Multi-Tenant SOC Support
-
----
-
-## Project Objective
-
-This project demonstrates the integration of machine learning, network threat detection, security monitoring, and automated incident response within a modern Security Operations Center environment.
+Threat intelligence feeds, SIEM integration, and applying blocks to a real firewall.

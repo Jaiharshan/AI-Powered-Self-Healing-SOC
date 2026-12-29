@@ -341,7 +341,7 @@ h1 {
 
 .layout {
   display: grid;
-  grid-template-columns: 1fr 420px;
+  grid-template-columns: minmax(0, 1fr);
   gap: 14px;
   margin-top: 14px;
   align-items: start;
@@ -349,10 +349,12 @@ h1 {
 
 .side {
   display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 420px), 1fr));
   gap: 14px;
 }
 
 .card {
+  min-width: 0;
   padding: 16px;
 }
 

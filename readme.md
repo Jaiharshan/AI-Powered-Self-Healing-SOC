@@ -118,8 +118,10 @@ http://127.0.0.1:5000/
 
 ### Generate a Sample Alert
 
-```text
-http://127.0.0.1:5000/test_ingest
+Click **Generate Test Alert** on the dashboard, or run:
+
+```bash
+curl -X POST http://127.0.0.1:5000/test_ingest
 ```
 
 ### View Alerts
@@ -143,8 +145,25 @@ curl -X POST http://127.0.0.1:5000/self_heal
 ### Submit a Custom Network Flow
 
 ```bash
-curl -X POST http://127.0.0.1:5000/ingest_flow
+curl -X POST http://127.0.0.1:5000/ingest_flow \
+  -H "Content-Type: application/json" \
+  -d '{"src_ip": "10.0.0.5", "dst_ip": "192.168.1.10", "src_port": 12345, "dst_port": 80, "protocol": "TCP"}'
 ```
+
+### Run the Tests
+
+```bash
+python -m unittest discover -s tests -t .
+```
+
+---
+
+## Security Notes
+
+* The server listens on `127.0.0.1` and answers only to `127.0.0.1` and `localhost`. It has no login, so do not expose it to a network.
+* Requests that change data are refused when they come from another website.
+* The Flask debugger is off. Set `SOC_DEBUG=1` to turn it on while developing.
+* `models/ndr_model.pkl` is a pickle file, which can run code when loaded. Only use a model you trained or trust.
 
 ---
 

@@ -1,3 +1,4 @@
+import math
 import os
 import numpy as np
 import pandas as pd
@@ -101,10 +102,20 @@ def load_ndr_model():
     return _MODEL_CACHE["model"], _MODEL_CACHE["features"]
 
 
+def _feature(name: str, value) -> float:
+    try:
+        number = float(value)
+    except (TypeError, ValueError, OverflowError):
+        number = math.nan
+    if not math.isfinite(number):
+        raise ValueError(f"feature '{name}' must be a finite number")
+    return number
+
+
 def predict_flow(flow_dict: dict):
     model, feature_cols = load_ndr_model()
 
-    row = {col: flow_dict.get(col, 0.0) for col in feature_cols}
+    row = {col: _feature(col, flow_dict.get(col, 0.0)) for col in feature_cols}
     X = pd.DataFrame([row], columns=feature_cols)
 
     proba = float(model.predict_proba(X)[0][1])

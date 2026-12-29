@@ -63,7 +63,9 @@
       </header>
 
       <section class="toolbar">
-        <a class="btn btn-ghost" href="{{ url_for('test_ingest') }}">Generate Test Alert</a>
+        <form action="{{ url_for('test_ingest') }}" method="POST" class="inline">
+          <button class="btn btn-ghost" type="submit">Generate Test Alert</button>
+        </form>
         <a class="btn btn-ghost" href="{{ url_for('export_alerts') }}">Export CSV</a>
 
         <button class="btn btn-spark" id="selfHealBtn" type="button">
@@ -196,7 +198,7 @@
           </div>
           {% else %}
           <div class="empty">
-            No alerts yet. Try <a href="{{ url_for('test_ingest') }}">Generate Test Alert</a>.
+            No alerts yet. Try <strong>Generate Test Alert</strong> above.
           </div>
           {% endif %}
         </section>
